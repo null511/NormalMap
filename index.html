@@ -15,6 +15,10 @@
       <section class="viewer" aria-labelledby="preview-title">
         <header class="viewer-header">
           <h2 id="preview-title">Normal preview</h2>
+          <div class="preview-modes" role="group" aria-label="Preview mode">
+            <button id="show-2d" type="button" aria-pressed="true">2D</button>
+            <button id="show-3d" type="button" aria-pressed="false">3D</button>
+          </div>
           <span id="dimensions" class="metadata"></span>
         </header>
         <div id="viewport" class="viewport">
@@ -24,6 +28,14 @@
             <button id="browse" class="secondary" type="button">Browse files</button>
           </div>
           <canvas id="preview" aria-label="Generated normal map" hidden></canvas>
+        </div>
+        <div id="model-tools" class="model-tools" hidden>
+          <span id="model-name" class="model-name">Cube</span>
+          <label class="model-file secondary">
+            Load GLB
+            <input id="model" type="file" accept=".glb,model/gltf-binary">
+          </label>
+          <button id="reset-model" type="button" class="secondary" disabled>Reset to cube</button>
         </div>
         <div class="viewer-footer" role="status" id="status">Height and roughness accept 8-bit and 16-bit PNGs.</div>
       </section>

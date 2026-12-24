@@ -14,18 +14,20 @@ export interface FilterSettings {
 
 export class NormalGpu {
   readonly maxSize: number;
-  private readonly gl: WebGL2RenderingContext;
+  readonly gl: WebGL2RenderingContext;
   private readonly normalProgram: WebGLProgram;
   private readonly previewProgram: WebGLProgram;
   private readonly framebuffer: WebGLFramebuffer;
   private heightTexture: WebGLTexture | null = null;
   private roughnessTexture: WebGLTexture | null = null;
   private outputTexture: WebGLTexture | null = null;
+  private lightingTarget: { framebuffer: WebGLFramebuffer; texture: WebGLTexture } | null = null;
+  private lightingDirty = true;
   private width = 0;
   private height = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: true });
     if (!gl) throw new Error('WebGL2 is required to generate normal maps.');
     this.gl = gl;
     const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
@@ -35,8 +37,6 @@ export class NormalGpu {
     this.framebuffer = framebuffer;
     this.normalProgram = this.createProgram(normalSource);
     this.previewProgram = this.createProgram(previewSource);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.disable(gl.DITHER);
   }
 
   setHeight(map: SourceMap) {
@@ -66,8 +66,7 @@ export class NormalGpu {
   generate(settings: FilterSettings) {
     const gl = this.gl;
     const program = this.normalProgram;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-    gl.viewport(0, 0, this.width, this.height);
+    this.beginPass(this.framebuffer, this.width, this.height);
     gl.useProgram(program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.heightTexture);
@@ -84,20 +83,79 @@ export class NormalGpu {
     gl.uniform1f(gl.getUniformLocation(program, 'noiseDegrees'), settings.noiseDegrees);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.checkError('Could not generate the normal map');
+    this.lightingDirty = true;
   }
 
   show(depth: BitDepth, width: number, height: number) {
-    const gl = this.gl;
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    this.beginPass(null, width, height);
+    this.drawEncodedNormals(depth, true);
+  }
+
+  lightingTexture(depth: BitDepth) {
+    if (!this.lightingTarget) this.lightingTarget = this.createLightingTarget();
+    const { framebuffer, texture } = this.lightingTarget;
+    if (this.lightingDirty) {
+      this.beginPass(framebuffer, this.width, this.height);
+      this.drawEncodedNormals(depth, false);
+      this.checkError('Could not prepare the normal map for the 3D preview');
+      this.lightingDirty = false;
+    }
+    return texture;
+  }
+
+  private beginPass(framebuffer: WebGLFramebuffer | null, width: number, height: number) {
+    const gl = this.gl;
+    // Three.js and the full-screen passes use the same context.
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.DITHER);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.STENCIL_TEST);
+    gl.colorMask(true, true, true, true);
+  }
+
+  private drawEncodedNormals(depth: BitDepth, flipY: boolean) {
+    const gl = this.gl;
     gl.useProgram(this.previewProgram);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.outputTexture);
     gl.uniform1i(gl.getUniformLocation(this.previewProgram, 'normalMap'), 0);
     gl.uniform1f(gl.getUniformLocation(this.previewProgram, 'maxCode'), depth === 8 ? 255 : 65535);
+    gl.uniform1i(gl.getUniformLocation(this.previewProgram, 'flipY'), +flipY);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private createLightingTarget() {
+    const gl = this.gl;
+    const framebuffer = gl.createFramebuffer();
+    const texture = gl.createTexture();
+    try {
+      if (!framebuffer || !texture) throw new Error('Could not allocate the 3D preview texture.');
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const format = gl.getExtension('EXT_color_buffer_float') ? gl.RGBA16F : gl.RGBA8;
+      gl.texStorage2D(gl.TEXTURE_2D, 1, format, this.width, this.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      this.checkError('Could not allocate the 3D preview texture');
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error('The 3D preview texture is incomplete.');
+      }
+      return { framebuffer, texture };
+    } catch (error) {
+      gl.deleteTexture(texture);
+      gl.deleteFramebuffer(framebuffer);
+      throw error;
+    }
   }
 
   readRgb(depth: BitDepth) {
@@ -137,6 +195,11 @@ export class NormalGpu {
     }
     gl.deleteTexture(this.outputTexture);
     this.outputTexture = output;
+    if (this.lightingTarget) {
+      gl.deleteFramebuffer(this.lightingTarget.framebuffer);
+      gl.deleteTexture(this.lightingTarget.texture);
+      this.lightingTarget = null;
+    }
   }
 
   private createTexture(width: number, height: number, samples?: Uint16Array) {
@@ -149,6 +212,7 @@ export class NormalGpu {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     if (samples) {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16UI, width, height, 0, gl.RED_INTEGER, gl.UNSIGNED_SHORT, samples);
     } else {
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16UI, width, height);

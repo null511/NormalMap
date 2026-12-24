@@ -1,5 +1,6 @@
 import { NormalGpu, type FilterSettings } from './gpu';
 import { downloadNormal, readMap, type BitDepth, type SourceMap } from './png';
+import type { ModelPreview } from './model-preview';
 import './style.css';
 
 function byId<T extends HTMLElement>(id: string) {
@@ -21,6 +22,12 @@ const noise = byId<HTMLInputElement>('noise');
 const wrapX = byId<HTMLInputElement>('wrap-x');
 const wrapY = byId<HTMLInputElement>('wrap-y');
 const depth = byId<HTMLSelectElement>('depth');
+const show2d = byId<HTMLButtonElement>('show-2d');
+const show3d = byId<HTMLButtonElement>('show-3d');
+const modelTools = byId('model-tools');
+const modelInput = byId<HTMLInputElement>('model');
+const modelName = byId('model-name');
+const resetModel = byId<HTMLButtonElement>('reset-model');
 
 let heightMap: SourceMap | null = null;
 let roughnessMap: SourceMap | null = null;
@@ -28,6 +35,11 @@ let renderer: NormalGpu | null = null;
 let renderedDepth: BitDepth = 8;
 let renderFrame = 0;
 let dirty = true;
+let mode3d = false;
+let modelPreview: ModelPreview | null = null;
+let previewRequest = 0;
+let modelRequest = 0;
+let selectedModel: string | null = null;
 const revisions = { height: 0, roughness: 0 };
 
 function updateStatus(message: string, error = false) {
@@ -54,23 +66,49 @@ function refreshControls() {
   byId('height-name').textContent = heightMap?.name ?? 'Choose PNG';
   byId('roughness-name').textContent = roughnessMap?.name ?? 'Choose PNG';
   removeRoughness.hidden = !roughnessMap;
-  canvas.hidden = !heightMap;
-  empty.hidden = Boolean(heightMap);
+  canvas.hidden = !heightMap && !mode3d;
+  canvas.tabIndex = mode3d ? 0 : -1;
+  canvas.setAttribute('aria-label', mode3d ? 'Interactive 3D normal map preview' : 'Generated normal map');
+  empty.hidden = Boolean(heightMap) || mode3d;
+  modelTools.hidden = !mode3d;
+  modelName.textContent = selectedModel ?? 'Cube';
+  resetModel.disabled = !selectedModel;
+  viewport.classList.toggle('model', mode3d);
+  show2d.setAttribute('aria-pressed', String(!mode3d));
+  show3d.setAttribute('aria-pressed', String(mode3d));
   dimensions.textContent = heightMap
     ? `${heightMap.width} × ${heightMap.height} · ${heightMap.depth}-bit height`
     : '';
   exportButton.disabled = !renderer || !heightMap || dirty;
 }
 
-function paint() {
-  if (!renderer || !heightMap) return;
+function generateNormals(gpu: NormalGpu) {
+  if (!dirty || !heightMap) return;
+  const next = settings();
+  gpu.generate(next);
+  renderedDepth = next.depth;
+  dirty = false;
+}
 
-  if (dirty) {
-    const next = settings();
-    renderer.generate(next);
-    renderedDepth = next.depth;
-    dirty = false;
+function paint() {
+  if (!renderer) return;
+  generateNormals(renderer);
+  exportButton.disabled = !heightMap;
+
+  if (mode3d && modelPreview) {
+    const width = Math.max(1, viewport.clientWidth);
+    const height = Math.max(1, viewport.clientHeight);
+    const ratio = Math.min(devicePixelRatio, renderer.maxSize / Math.max(width, height));
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    modelPreview.render(
+      heightMap ? renderer.lightingTexture(renderedDepth) : null,
+      Math.max(1, Math.round(width * ratio)),
+      Math.max(1, Math.round(height * ratio)),
+    );
+    return;
   }
+  if (!heightMap) return;
 
   const availableWidth = Math.max(1, viewport.clientWidth - 40);
   const availableHeight = Math.max(1, viewport.clientHeight - 40);
@@ -82,7 +120,6 @@ function paint() {
 
   const pixelRatio = Math.min(devicePixelRatio, renderer.maxSize / Math.max(width, height));
   renderer.show(renderedDepth, Math.max(1, Math.round(width * pixelRatio)), Math.max(1, Math.round(height * pixelRatio)));
-  exportButton.disabled = false;
 }
 
 function schedulePaint(regenerate = false) {
@@ -93,10 +130,70 @@ function schedulePaint(regenerate = false) {
     try {
       paint();
     } catch (error) {
-      exportButton.disabled = true;
+      if (mode3d) usePreviewMode(false);
+      exportButton.disabled = !heightMap || dirty;
       reportError(error);
     }
   });
+}
+
+function usePreviewMode(use3d: boolean) {
+  mode3d = use3d;
+  modelPreview?.setActive(use3d);
+  refreshControls();
+  schedulePaint();
+}
+
+async function open3d() {
+  if (!renderer) return;
+  const gpu = renderer;
+  const request = ++previewRequest;
+  try {
+    if (!modelPreview) {
+      const { ModelPreview } = await import('./model-preview');
+      if (request !== previewRequest || renderer !== gpu) return;
+      modelPreview = new ModelPreview(canvas, gpu.gl, () => {
+        if (mode3d) schedulePaint();
+      });
+    }
+    usePreviewMode(true);
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function loadModel(file: File) {
+  if (!modelPreview) return;
+  const preview = modelPreview;
+  const request = ++modelRequest;
+  updateStatus('Reading GLB model…');
+  let model;
+  try {
+    const { readModel, disposeGeometry } = await import('./model-preview');
+    model = await readModel(file);
+    if (request !== modelRequest) {
+      disposeGeometry(model);
+      return;
+    }
+
+    const result = preview.setModel(model);
+    selectedModel = file.name;
+    refreshControls();
+    schedulePaint();
+    if (!result.mapped) {
+      updateStatus('Model loaded. It has no UV coordinates, so the normal map cannot be applied.', true);
+    } else if (result.missingUvs) {
+      updateStatus('Model loaded. Meshes without UV coordinates use the plain material.');
+    } else {
+      updateStatus('Model loaded.');
+    }
+  } catch (error) {
+    if (model) {
+      const { disposeGeometry } = await import('./model-preview');
+      disposeGeometry(model);
+    }
+    if (request === modelRequest) reportError(error);
+  }
 }
 
 function sameSize(a: SourceMap, b: SourceMap) {
@@ -168,6 +265,25 @@ wireFile(heightInput, 'height');
 wireFile(roughnessInput, 'roughness');
 byId('browse').addEventListener('click', () => heightInput.click());
 
+show2d.addEventListener('click', () => {
+  previewRequest++;
+  usePreviewMode(false);
+});
+show3d.addEventListener('click', () => void open3d());
+modelInput.addEventListener('change', () => {
+  const file = modelInput.files?.[0];
+  modelInput.value = '';
+  if (file) void loadModel(file);
+});
+resetModel.addEventListener('click', () => {
+  modelRequest++;
+  modelPreview?.setModel(null);
+  selectedModel = null;
+  refreshControls();
+  schedulePaint();
+  updateStatus('Cube restored.');
+});
+
 removeRoughness.addEventListener('click', () => {
   revisions.roughness++;
   renderer?.setRoughness(null);
@@ -201,13 +317,15 @@ viewport.addEventListener('drop', (event) => {
   event.preventDefault();
   viewport.classList.remove('dragging');
   const file = event.dataTransfer?.files[0];
-  if (file) void loadMap('height', file);
+  if (!file) return;
+  if (mode3d && /\.glb$/i.test(file.name)) void loadModel(file);
+  else void loadMap('height', file);
 });
 
 exportButton.addEventListener('click', () => {
   if (!renderer || !heightMap) return;
   try {
-    paint();
+    generateNormals(renderer);
     downloadNormal(heightMap, renderedDepth, renderer.readRgb(renderedDepth));
     updateStatus(`${renderedDepth}-bit PNG ready.`);
   } catch (error) {

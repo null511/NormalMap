@@ -13,7 +13,13 @@ npm run dev
 
 Open the URL Vite prints. Choose a height PNG or drop it onto the preview. The optional roughness PNG must match the height map's dimensions. The app reads grayscale samples or the red channel of color PNGs as linear texture data.
 
-Standard, High pass, and Low pass use PixelGraph's 3×3 Sobel weights. Wrap can be set independently on each axis. Noise specifies the maximum angle per rotation axis in degrees. An optional roughness map scales that limit per pixel. Noise is stable across redraws and exports. The export uses the height map's dimensions and the selected RGB PNG precision.
+Standard, High pass, and Low pass use PixelGraph's 3×3 Sobel weights. Wrap can be set independently on each axis. Noise specifies the maximum angle per rotation axis in degrees. An optional roughness map scales that limit per pixel. Noise is stable across redraws and exports. The export uses the height map's dimensions and the selected RGB PNG precision. It encodes all three tangent-space channels as signed values remapped to RGB, with +Y pointing up. A flat map exports as `(128, 128, 255)` at 8 bits and `(32768, 32768, 65535)` at 16 bits.
+
+## Preview in 3D
+
+Select **3D** to see the normal map on a cube. Drag to orbit and scroll or pinch to zoom. **Load GLB** opens a local glTF 2.0 binary model and frames it in the view. **Reset to cube** restores the default geometry.
+
+The preview uses a neutral material and applies the generated map to meshes with a primary UV set. Geometry buffers must be embedded. External texture references are allowed, and the preview skips loading the model’s textures. Models render in their default pose. Draco- and Meshopt-compressed geometry require an uncompressed export for this viewer. The preview mode has no effect on the PNG download.
 
 ## Build and host
 

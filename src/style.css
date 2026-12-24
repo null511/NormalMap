@@ -58,7 +58,39 @@ button:disabled { cursor: default; }
 
 .viewer { overflow: hidden; }
 .viewer-header, .viewer-footer { padding: 14px 18px; }
-.viewer-header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.viewer-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.viewer-header .metadata { margin-inline-start: auto; }
+.preview-modes {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #15171a;
+}
+.preview-modes button {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.preview-modes button:hover { color: #e8eaf0; }
+.preview-modes button[aria-pressed="true"] { background: #353b51; color: #e8eaf0; }
+.model-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.model-name { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; }
+.model-file { position: relative; cursor: pointer; }
+.model-file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.model-file:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.model-tools button:disabled { opacity: .5; }
 .viewer h2, .panel h2 { margin: 0; font-size: 14px; font-weight: 650; }
 .metadata, .viewer-footer { color: var(--muted); font-size: 12px; }
 .metadata { text-align: end; font-variant-numeric: tabular-nums; }
@@ -76,8 +108,17 @@ button:disabled { cursor: default; }
   background: conic-gradient(#14171d 25%, #191c23 0 50%, #14171d 0 75%, #191c23 0) 0 0 / 32px 32px;
 }
 
-.viewport.dragging { outline: 2px dashed var(--accent); outline-offset: -9px; }
 .viewport canvas { display: block; background: #171921; box-shadow: 0 0 0 1px #ffffff24; }
+.viewport.model canvas { cursor: grab; }
+.viewport.model canvas:active { cursor: grabbing; }
+.viewport.model canvas:focus-visible { outline-offset: -3px; }
+.viewport.dragging::after {
+  position: absolute;
+  inset: 8px;
+  border: 2px dashed var(--accent);
+  pointer-events: none;
+  content: "";
+}
 .empty { display: grid; justify-items: center; gap: 15px; padding: 20px; text-align: center; }
 .empty-mark { width: 40px; height: 40px; border-radius: 11px; box-shadow: 0 5px 26px #8c8aff35; }
 .empty p { margin: 0; font-weight: 600; }
