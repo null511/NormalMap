@@ -3,6 +3,7 @@ import {
   BoxGeometry,
   BufferGeometry,
   Color,
+  DataTexture,
   DirectionalLight,
   DoubleSide,
   ExternalTexture,
@@ -13,14 +14,17 @@ import {
   Material,
   Mesh,
   MeshStandardMaterial,
+  NearestFilter,
   Object3D,
   PerspectiveCamera,
   Scene,
   Sphere,
+  SRGBColorSpace,
   Vector2,
   WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { ColorMap } from './png';
 
 type ModelMesh = Mesh<BufferGeometry, Material | Material[]>;
 
@@ -44,6 +48,7 @@ export class ModelPreview {
   private readonly renderer: WebGLRenderer;
   private readonly controls: OrbitControls;
   private readonly normalMap = new ExternalTexture();
+  private colorTexture: DataTexture | null = null;
   private readonly plainMaterial = new MeshStandardMaterial({
     color: 0xbfc8d4,
     roughness: 0.56,
@@ -78,6 +83,27 @@ export class ModelPreview {
   setActive(active: boolean) {
     this.controls.enabled = active;
     this.renderer.domElement.style.touchAction = active ? 'none' : '';
+  }
+
+  setColor(map: ColorMap | null) {
+    const oldTexture = this.colorTexture;
+    const texture = map ? new DataTexture(map.rgba, map.width, map.height) : null;
+
+    if (texture) {
+      // Cube and glTF UVs both use v = 0 for the first PNG row.
+      texture.colorSpace = SRGBColorSpace;
+      texture.minFilter = NearestFilter;
+      texture.magFilter = NearestFilter;
+      texture.needsUpdate = true;
+    }
+    this.colorTexture = texture;
+    for (const material of [this.gltfMaterial, this.gltfDerivativeMaterial]) {
+      material.map = texture;
+      material.color.copy(this.plainMaterial.color);
+      if (texture) material.color.setHex(0xffffff);
+      material.needsUpdate = true;
+    }
+    oldTexture?.dispose();
   }
 
   setModel(model: Group | null) {
@@ -123,18 +149,20 @@ export class ModelPreview {
     return { mapped: meshes.length, missingUvs };
   }
 
-  render(texture: WebGLTexture | null, width: number, height: number) {
+  render(texture: WebGLTexture | null, width: number, height: number, cutout: boolean) {
     this.normalMap.sourceTexture = texture;
+    const mapped = Boolean(texture || this.colorTexture);
     for (const material of [this.gltfMaterial, this.gltfDerivativeMaterial]) {
       const map = texture ? this.normalMap : null;
+      material.alphaTest = this.colorTexture && cutout ? 0.5 : 0;
       if (material.normalMap !== map) {
         material.normalMap = map;
         material.needsUpdate = true;
       }
     }
-    this.cube.material = texture ? this.gltfDerivativeMaterial : this.plainMaterial;
+    this.cube.material = mapped ? this.gltfDerivativeMaterial : this.plainMaterial;
     for (const { mesh, material } of this.mappedMeshes) {
-      mesh.material = texture ? material : this.plainMaterial;
+      mesh.material = mapped ? material : this.plainMaterial;
     }
 
     this.renderer.resetState();

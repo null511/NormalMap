@@ -36,24 +36,39 @@
             <input id="model" type="file" accept=".glb,model/gltf-binary">
           </label>
           <button id="reset-model" type="button" class="secondary" disabled>Reset to cube</button>
+          <label id="cutout-control" class="cutout-control" hidden>
+            <input id="cutout" type="checkbox" checked> Cutout
+          </label>
         </div>
-        <div class="viewer-footer" role="status" id="status">Height and roughness accept 8-bit and 16-bit PNGs.</div>
+        <div class="viewer-footer" role="status" id="status">Source maps accept 8-bit and 16-bit PNGs.</div>
       </section>
 
       <aside class="sidebar" aria-label="Normal map settings">
         <section class="panel" aria-labelledby="inputs-title">
           <h2 id="inputs-title">Source maps</h2>
           <label class="file-field">
-            <span>Height</span>
-            <span class="file-value" id="height-name">Choose PNG</span>
-            <input id="height" type="file" accept=".png,image/png">
+            <span class="file-label" id="height-label">Height</span>
+            <span class="file-picker">
+              <span class="file-value" id="height-name">Choose PNG</span>
+              <input id="height" type="file" accept=".png,image/png" aria-labelledby="height-label" aria-describedby="height-name">
+            </span>
           </label>
           <label class="file-field">
-            <span>Roughness <small>optional</small></span>
-            <span class="file-value" id="roughness-name">Choose PNG</span>
-            <input id="roughness" type="file" accept=".png,image/png">
+            <span class="file-label" id="roughness-label">Roughness <small>optional</small></span>
+            <span class="file-picker">
+              <span class="file-value" id="roughness-name">Choose PNG</span>
+              <input id="roughness" type="file" accept=".png,image/png" aria-labelledby="roughness-label" aria-describedby="roughness-name">
+            </span>
           </label>
           <button id="remove-roughness" class="quiet" type="button" hidden>Remove roughness</button>
+          <label class="file-field">
+            <span class="file-label" id="color-label">Color <small>3D only</small></span>
+            <span class="file-picker">
+              <span class="file-value" id="color-name">Choose PNG</span>
+              <input id="color" type="file" accept=".png,image/png" aria-labelledby="color-label" aria-describedby="color-name">
+            </span>
+          </label>
+          <button id="remove-color" class="quiet" type="button" hidden>Remove color</button>
         </section>
 
         <section class="panel" aria-labelledby="filter-title">

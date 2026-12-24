@@ -10,7 +10,15 @@ export interface SourceMap {
   samples: Uint16Array;
 }
 
-export async function readMap(file: File, maxSize: number): Promise<SourceMap> {
+export interface ColorMap {
+  name: string;
+  width: number;
+  height: number;
+  rgba: Uint8Array;
+  hasTransparency: boolean;
+}
+
+async function readPng(file: File, maxSize: number) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.length < 33 || !hasPngSignature(bytes)) {
     throw new Error('Choose a valid PNG file.');
@@ -24,7 +32,7 @@ export async function readMap(file: File, maxSize: number): Promise<SourceMap> {
   const width = header.getUint32(16);
   const height = header.getUint32(20);
   const depth = header.getUint8(24);
-  const indexed = header.getUint8(25) === 3;
+  const colorType = header.getUint8(25);
   if (depth !== 8 && depth !== 16) {
     throw new Error('Choose an 8-bit or 16-bit PNG.');
   }
@@ -39,6 +47,12 @@ export async function readMap(file: File, maxSize: number): Promise<SourceMap> {
     throw new Error('The PNG could not be decoded. Check that the file is complete.');
   }
 
+  return { width, height, depth, colorType, image } as const;
+}
+
+export async function readMap(file: File, maxSize: number): Promise<SourceMap> {
+  const { width, height, depth, colorType, image } = await readPng(file, maxSize);
+  const indexed = colorType === 3;
   const samples = new Uint16Array(width * height);
   const scale = depth === 8 ? 257 : 1;
   for (let pixel = 0; pixel < samples.length; pixel++) {
@@ -49,6 +63,46 @@ export async function readMap(file: File, maxSize: number): Promise<SourceMap> {
   }
 
   return { name: file.name, width, height, depth, samples };
+}
+
+export async function readColorMap(file: File, maxSize: number): Promise<ColorMap> {
+  const { width, height, depth, colorType, image } = await readPng(file, maxSize);
+  const { data, channels, transparency } = image;
+  const rgba = new Uint8Array(width * height * 4);
+  const maxSample = depth === 8 ? 255 : 65535;
+  const grayscale = colorType === 0 || colorType === 4;
+  const embeddedAlpha = colorType === 4 || colorType === 6;
+  let hasTransparency = false;
+
+  if (data.length !== width * height * channels) {
+    throw new Error('The PNG contains invalid pixel data.');
+  }
+
+  for (let index = 0; index < width * height; index++) {
+    const input = index * channels;
+    const output = index * 4;
+    let red = data[input];
+    let green = grayscale ? red : data[input + 1];
+    let blue = grayscale ? red : data[input + 2];
+    let alpha = embeddedAlpha ? data[input + channels - 1] : maxSample;
+
+    if (colorType === 3) {
+      const entry = image.palette?.[red];
+      if (!entry) throw new Error('The PNG contains an invalid palette index.');
+      [red, green, blue, alpha = 255] = entry;
+    } else if (transparency && red === transparency[0] &&
+               (grayscale || (green === transparency[1] && blue === transparency[2]))) {
+      alpha = 0;
+    }
+
+    rgba[output] = Math.round(red * 255 / maxSample);
+    rgba[output + 1] = Math.round(green * 255 / maxSample);
+    rgba[output + 2] = Math.round(blue * 255 / maxSample);
+    rgba[output + 3] = Math.round(alpha * 255 / maxSample);
+    hasTransparency ||= rgba[output + 3] < 255;
+  }
+
+  return { name: file.name, width, height, rgba, hasTransparency };
 }
 
 export function downloadNormal(

@@ -60,7 +60,8 @@ float signedNoiseByte(uint index) {
 vec3 rotateWithNoise(vec3 normal, ivec2 pixel) {
     float limit = noiseDegrees;
     if (hasRoughness) {
-        limit *= float(texelFetch(roughnessMap, pixel, 0).r) / 65535.0;
+        float roughness = float(texelFetch(roughnessMap, pixel, 0).r) / 65535.0;
+        limit *= roughness * roughness;
     }
     if (limit == 0.0) return normal;
 

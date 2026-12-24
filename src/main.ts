@@ -1,5 +1,5 @@
 import { NormalGpu, type FilterSettings } from './gpu';
-import { downloadNormal, readMap, type BitDepth, type SourceMap } from './png';
+import { downloadNormal, readColorMap, readMap, type BitDepth, type ColorMap, type SourceMap } from './png';
 import type { ModelPreview } from './model-preview';
 import './style.css';
 
@@ -15,6 +15,9 @@ const dimensions = byId('dimensions');
 const heightInput = byId<HTMLInputElement>('height');
 const roughnessInput = byId<HTMLInputElement>('roughness');
 const removeRoughness = byId<HTMLButtonElement>('remove-roughness');
+const colorInput = byId<HTMLInputElement>('color');
+const removeColor = byId<HTMLButtonElement>('remove-color');
+const cutout = byId<HTMLInputElement>('cutout');
 const exportButton = byId<HTMLButtonElement>('export');
 const mode = byId<HTMLSelectElement>('mode');
 const strength = byId<HTMLInputElement>('strength');
@@ -31,6 +34,8 @@ const resetModel = byId<HTMLButtonElement>('reset-model');
 
 let heightMap: SourceMap | null = null;
 let roughnessMap: SourceMap | null = null;
+let colorMap: ColorMap | null = null;
+let colorRequest = 0;
 let renderer: NormalGpu | null = null;
 let renderedDepth: BitDepth = 8;
 let renderFrame = 0;
@@ -66,6 +71,9 @@ function refreshControls() {
   byId('height-name').textContent = heightMap?.name ?? 'Choose PNG';
   byId('roughness-name').textContent = roughnessMap?.name ?? 'Choose PNG';
   removeRoughness.hidden = !roughnessMap;
+  byId('color-name').textContent = colorMap?.name ?? 'Choose PNG';
+  removeColor.hidden = !colorMap;
+  byId('cutout-control').hidden = !colorMap?.hasTransparency;
   canvas.hidden = !heightMap && !mode3d;
   canvas.tabIndex = mode3d ? 0 : -1;
   canvas.setAttribute('aria-label', mode3d ? 'Interactive 3D normal map preview' : 'Generated normal map');
@@ -105,6 +113,7 @@ function paint() {
       heightMap ? renderer.lightingTexture(renderedDepth) : null,
       Math.max(1, Math.round(width * ratio)),
       Math.max(1, Math.round(height * ratio)),
+      Boolean(colorMap?.hasTransparency && cutout.checked),
     );
     return;
   }
@@ -155,6 +164,7 @@ async function open3d() {
       modelPreview = new ModelPreview(canvas, gpu.gl, () => {
         if (mode3d) schedulePaint();
       });
+      if (colorMap) modelPreview.setColor(colorMap);
     }
     usePreviewMode(true);
   } catch (error) {
@@ -181,7 +191,7 @@ async function loadModel(file: File) {
     refreshControls();
     schedulePaint();
     if (!result.mapped) {
-      updateStatus('Model loaded. It has no UV coordinates, so the normal map cannot be applied.', true);
+      updateStatus('Model loaded. It has no UV coordinates for preview textures.', true);
     } else if (result.missingUvs) {
       updateStatus('Model loaded. Meshes without UV coordinates use the plain material.');
     } else {
@@ -239,11 +249,32 @@ async function loadMap(kind: keyof typeof revisions, file: File) {
   }
 }
 
-function wireFile(input: HTMLInputElement, kind: keyof typeof revisions) {
+async function loadColor(file: File) {
+  if (!renderer) {
+    updateStatus('WebGL2 is unavailable. Reload the page once your GPU is available.', true);
+    return;
+  }
+  const request = ++colorRequest;
+  updateStatus('Reading color PNG…');
+
+  try {
+    const map = await readColorMap(file, renderer.maxSize);
+    if (request !== colorRequest) return;
+    modelPreview?.setColor(map);
+    colorMap = map;
+    refreshControls();
+    if (mode3d) schedulePaint();
+    updateStatus('Color map loaded for the 3D preview.');
+  } catch (error) {
+    if (request === colorRequest) reportError(error);
+  }
+}
+
+function wireFile(input: HTMLInputElement, load: (file: File) => Promise<void>) {
   input.addEventListener('change', () => {
     const file = input.files?.[0];
     input.value = '';
-    if (file) void loadMap(kind, file);
+    if (file) void load(file);
   });
 }
 
@@ -261,8 +292,9 @@ function initializeGpu() {
   }
 }
 
-wireFile(heightInput, 'height');
-wireFile(roughnessInput, 'roughness');
+wireFile(heightInput, (file) => loadMap('height', file));
+wireFile(roughnessInput, (file) => loadMap('roughness', file));
+wireFile(colorInput, loadColor);
 byId('browse').addEventListener('click', () => heightInput.click());
 
 show2d.addEventListener('click', () => {
@@ -292,6 +324,16 @@ removeRoughness.addEventListener('click', () => {
   refreshControls();
   updateStatus('Roughness map removed.');
 });
+
+removeColor.addEventListener('click', () => {
+  colorRequest++;
+  modelPreview?.setColor(null);
+  colorMap = null;
+  refreshControls();
+  if (mode3d) schedulePaint();
+  updateStatus('Color map removed.');
+});
+cutout.addEventListener('change', () => schedulePaint());
 
 for (const control of [mode, strength, noise, wrapX, wrapY, depth]) {
   control.addEventListener('input', () => schedulePaint(true));

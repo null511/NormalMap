@@ -91,6 +91,8 @@ button:disabled { cursor: default; }
 .model-file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .model-file:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
 .model-tools button:disabled { opacity: .5; }
+.cutout-control { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.cutout-control input { margin: 0; accent-color: var(--accent); }
 .viewer h2, .panel h2 { margin: 0; font-size: 14px; font-weight: 650; }
 .metadata, .viewer-footer { color: var(--muted); font-size: 12px; }
 .metadata { text-align: end; font-variant-numeric: tabular-nums; }
@@ -126,7 +128,7 @@ button:disabled { cursor: default; }
 .sidebar { display: grid; gap: 14px; min-width: 0; }
 .panel { padding: 16px; display: grid; gap: 12px; }
 .panel h2 { padding-bottom: 3px; }
-.control, .file-field {
+.control {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
@@ -136,7 +138,7 @@ button:disabled { cursor: default; }
   font-size: 13px;
 }
 
-.control input, .control select, .file-value, .secondary {
+.control input, .control select, .file-picker, .secondary {
   min-width: 0;
   border: 1px solid #3a4150;
   border-radius: 7px;
@@ -148,14 +150,20 @@ button:disabled { cursor: default; }
 .control select { max-width: 100%; }
 .control input { width: 76px; }
 .file-field {
-  position: relative;
-  grid-template-columns: max-content minmax(0, 1fr);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  min-width: 0;
   cursor: pointer;
+  font-size: 13px;
 }
-.file-field input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
-.file-field:focus-within .file-value { outline: 2px solid var(--accent); outline-offset: 3px; }
-.file-value { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: end; }
-.file-field:hover .file-value, .secondary:hover { background: #303545; }
+.file-label { color: #d3d7e2; font-weight: 600; }
+.file-label small { margin-inline-start: 3px; font-weight: 400; }
+.file-picker { position: relative; }
+.file-picker input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.file-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.file-value { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file-field:hover .file-picker, .secondary:hover { background: #303545; }
 small { color: var(--muted); font-size: 11px; }
 
 fieldset {
