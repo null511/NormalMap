@@ -11,6 +11,7 @@ uniform int mode;
 uniform float strength;
 uniform float noiseDegrees;
 uniform bool hasRoughness;
+uniform bool yDown;
 uniform bool export8Bit;
 layout(location = 0) out uvec4 encodedNormal;
 
@@ -89,8 +90,8 @@ vec3 rotateWithNoise(vec3 normal, ivec2 pixel) {
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec3 normal = rotateWithNoise(sobelNormal(pixel), pixel);
-    // Sobel samples image rows downward. Standard tangent-space +Y points up.
-    normal.y = -normal.y;
+    // Sobel samples image rows downward. Flip the green channel for Y-up export.
+    if (!yDown) normal.y = -normal.y;
     float maxCode = export8Bit ? 255.0 : 65535.0;
     vec3 rgb = clamp(normal * 0.5 + 0.5, 0.0, 1.0);
     encodedNormal = uvec4(uvec3(floor(rgb * maxCode + 0.5)), uint(maxCode));

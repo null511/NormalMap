@@ -110,12 +110,12 @@ export function downloadNormal(
   depth: BitDepth,
   rgb: Uint8Array | Uint16Array,
 ) {
-  const { width, height, name } = source;
+  const { width, height } = source;
   const png = encode({ width, height, depth, data: rgb, channels: 3 });
   const url = URL.createObjectURL(new Blob([new Uint8Array(png)], { type: 'image/png' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${name.replace(/\.png$/i, '')}_normal.png`;
+  link.download = 'normal.png';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }

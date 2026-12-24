@@ -25,6 +25,7 @@ const noise = byId<HTMLInputElement>('noise');
 const wrapX = byId<HTMLInputElement>('wrap-x');
 const wrapY = byId<HTMLInputElement>('wrap-y');
 const depth = byId<HTMLSelectElement>('depth');
+const normalY = byId<HTMLSelectElement>('normal-y');
 const show2d = byId<HTMLButtonElement>('show-2d');
 const show3d = byId<HTMLButtonElement>('show-3d');
 const modelTools = byId('model-tools');
@@ -63,6 +64,7 @@ function settings(): FilterSettings {
     noiseDegrees: Math.min(180, Math.max(0, noise.valueAsNumber || 0)),
     wrapX: wrapX.checked,
     wrapY: wrapY.checked,
+    yDown: normalY.value === 'down',
     depth: depth.value === '16' ? 16 : 8,
   };
 }
@@ -113,7 +115,10 @@ function paint() {
       heightMap ? renderer.lightingTexture(renderedDepth) : null,
       Math.max(1, Math.round(width * ratio)),
       Math.max(1, Math.round(height * ratio)),
-      Boolean(colorMap?.hasTransparency && cutout.checked),
+      {
+        cutout: Boolean(colorMap?.hasTransparency && cutout.checked),
+        yDown: normalY.value === 'down',
+      },
     );
     return;
   }
@@ -335,7 +340,7 @@ removeColor.addEventListener('click', () => {
 });
 cutout.addEventListener('change', () => schedulePaint());
 
-for (const control of [mode, strength, noise, wrapX, wrapY, depth]) {
+for (const control of [mode, strength, noise, wrapX, wrapY, depth, normalY]) {
   control.addEventListener('input', () => schedulePaint(true));
 }
 for (const input of [strength, noise]) {

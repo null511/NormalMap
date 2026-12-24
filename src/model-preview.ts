@@ -67,9 +67,7 @@ export class ModelPreview {
     this.controls.enablePan = false;
     this.controls.addEventListener('change', redraw);
 
-    // glTF uses a top-origin UV. Three.js flips the normal Y when deriving
-    // a tangent frame for glTF primitives that do not supply tangents.
-    this.gltfDerivativeMaterial.normalScale.y = -1;
+    // Use top-origin UVs for the cube, consistent with imported glTF meshes.
     const uv = this.cube.geometry.attributes.uv;
     for (let index = 0; index < uv.count; index++) {
       uv.setY(index, 1 - uv.getY(index));
@@ -149,12 +147,20 @@ export class ModelPreview {
     return { mapped: meshes.length, missingUvs };
   }
 
-  render(texture: WebGLTexture | null, width: number, height: number, cutout: boolean) {
+  render(
+    texture: WebGLTexture | null,
+    width: number,
+    height: number,
+    options: { cutout: boolean; yDown: boolean },
+  ) {
     this.normalMap.sourceTexture = texture;
+    this.gltfMaterial.normalScale.y = options.yDown ? -1 : 1;
+    // Three.js uses the opposite Y sign for glTF meshes with derived tangents.
+    this.gltfDerivativeMaterial.normalScale.y = -this.gltfMaterial.normalScale.y;
     const mapped = Boolean(texture || this.colorTexture);
     for (const material of [this.gltfMaterial, this.gltfDerivativeMaterial]) {
       const map = texture ? this.normalMap : null;
-      material.alphaTest = this.colorTexture && cutout ? 0.5 : 0;
+      material.alphaTest = this.colorTexture && options.cutout ? 0.5 : 0;
       if (material.normalMap !== map) {
         material.normalMap = map;
         material.needsUpdate = true;

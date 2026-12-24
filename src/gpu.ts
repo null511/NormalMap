@@ -9,6 +9,7 @@ export interface FilterSettings {
   noiseDegrees: number;
   wrapX: boolean;
   wrapY: boolean;
+  yDown: boolean;
   depth: BitDepth;
 }
 
@@ -78,6 +79,7 @@ export class NormalGpu {
     gl.uniform2i(gl.getUniformLocation(program, 'wrapEdges'), +settings.wrapX, +settings.wrapY);
     gl.uniform1i(gl.getUniformLocation(program, 'mode'), settings.mode);
     gl.uniform1i(gl.getUniformLocation(program, 'hasRoughness'), +Boolean(this.roughnessTexture));
+    gl.uniform1i(gl.getUniformLocation(program, 'yDown'), +settings.yDown);
     gl.uniform1i(gl.getUniformLocation(program, 'export8Bit'), +(settings.depth === 8));
     gl.uniform1f(gl.getUniformLocation(program, 'strength'), settings.strength);
     gl.uniform1f(gl.getUniformLocation(program, 'noiseDegrees'), settings.noiseDegrees);
