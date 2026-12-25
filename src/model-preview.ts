@@ -48,6 +48,7 @@ export class ModelPreview {
   private readonly renderer: WebGLRenderer;
   private readonly controls: OrbitControls;
   private readonly normalMap = new ExternalTexture();
+  private readonly showWorldNormals = { value: false };
   private colorTexture: DataTexture | null = null;
   private readonly plainMaterial = new MeshStandardMaterial({
     color: 0xbfc8d4,
@@ -66,6 +67,21 @@ export class ModelPreview {
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enablePan = false;
     this.controls.addEventListener('change', redraw);
+
+    for (const material of [this.plainMaterial, this.gltfMaterial, this.gltfDerivativeMaterial]) {
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.showWorldNormals = this.showWorldNormals;
+        shader.fragmentShader = 'uniform bool showWorldNormals;\n' + shader.fragmentShader.replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          if (showWorldNormals) {
+            vec3 worldNormal = transformNormalByInverseViewMatrix(normal, viewMatrix);
+            gl_FragColor = vec4(worldNormal * 0.5 + 0.5, 1.0);
+            return;
+          }`,
+        );
+      };
+    }
 
     // Use top-origin UVs for the cube, consistent with imported glTF meshes.
     const uv = this.cube.geometry.attributes.uv;
@@ -151,9 +167,10 @@ export class ModelPreview {
     texture: WebGLTexture | null,
     width: number,
     height: number,
-    options: { cutout: boolean; yDown: boolean },
+    options: { cutout: boolean; worldNormals: boolean; yDown: boolean },
   ) {
     this.normalMap.sourceTexture = texture;
+    this.showWorldNormals.value = options.worldNormals;
     this.gltfMaterial.normalScale.y = options.yDown ? -1 : 1;
     // Three.js uses the opposite Y sign for glTF meshes with derived tangents.
     this.gltfDerivativeMaterial.normalScale.y = -this.gltfMaterial.normalScale.y;

@@ -1,5 +1,5 @@
 import { NormalGpu, type FilterSettings } from './gpu';
-import { downloadNormal, readColorMap, readMap, type BitDepth, type ColorMap, type SourceMap } from './png';
+import { downloadNormal, readColorMap, readDroppedPng, readMap, type ColorMap, type SourceMap } from './png';
 import type { ModelPreview } from './model-preview';
 import './style.css';
 
@@ -29,6 +29,7 @@ const normalY = byId<HTMLSelectElement>('normal-y');
 const show2d = byId<HTMLButtonElement>('show-2d');
 const show3d = byId<HTMLButtonElement>('show-3d');
 const modelTools = byId('model-tools');
+const modelDisplay = byId<HTMLSelectElement>('model-display');
 const modelInput = byId<HTMLInputElement>('model');
 const modelName = byId('model-name');
 const resetModel = byId<HTMLButtonElement>('reset-model');
@@ -38,7 +39,7 @@ let roughnessMap: SourceMap | null = null;
 let colorMap: ColorMap | null = null;
 let colorRequest = 0;
 let renderer: NormalGpu | null = null;
-let renderedDepth: BitDepth = 8;
+let renderedSettings: FilterSettings | null = null;
 let renderFrame = 0;
 let dirty = true;
 let mode3d = false;
@@ -69,6 +70,16 @@ function settings(): FilterSettings {
   };
 }
 
+function restoreSettings(saved: FilterSettings) {
+  mode.value = String(saved.mode);
+  strength.value = String(saved.strength);
+  noise.value = String(saved.noiseDegrees);
+  wrapX.checked = saved.wrapX;
+  wrapY.checked = saved.wrapY;
+  normalY.value = saved.yDown ? 'down' : 'up';
+  depth.value = String(saved.depth);
+}
+
 function refreshControls() {
   byId('height-name').textContent = heightMap?.name ?? 'Choose PNG';
   byId('roughness-name').textContent = roughnessMap?.name ?? 'Choose PNG';
@@ -93,17 +104,20 @@ function refreshControls() {
 }
 
 function generateNormals(gpu: NormalGpu) {
-  if (!dirty || !heightMap) return;
-  const next = settings();
-  gpu.generate(next);
-  renderedDepth = next.depth;
-  dirty = false;
+  if (!heightMap) return null;
+  if (dirty || !renderedSettings) {
+    const next = settings();
+    gpu.generate(next);
+    renderedSettings = next;
+    dirty = false;
+  }
+  return renderedSettings;
 }
 
 function paint() {
   if (!renderer) return;
-  generateNormals(renderer);
-  exportButton.disabled = !heightMap;
+  const rendered = generateNormals(renderer);
+  exportButton.disabled = !rendered;
 
   if (mode3d && modelPreview) {
     const width = Math.max(1, viewport.clientWidth);
@@ -112,17 +126,18 @@ function paint() {
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     modelPreview.render(
-      heightMap ? renderer.lightingTexture(renderedDepth) : null,
+      rendered ? renderer.lightingTexture(rendered.depth) : null,
       Math.max(1, Math.round(width * ratio)),
       Math.max(1, Math.round(height * ratio)),
       {
         cutout: Boolean(colorMap?.hasTransparency && cutout.checked),
-        yDown: normalY.value === 'down',
+        worldNormals: modelDisplay.value === 'world-normals',
+        yDown: rendered?.yDown ?? false,
       },
     );
     return;
   }
-  if (!heightMap) return;
+  if (!heightMap || !rendered) return;
 
   const availableWidth = Math.max(1, viewport.clientWidth - 40);
   const availableHeight = Math.max(1, viewport.clientHeight - 40);
@@ -133,7 +148,7 @@ function paint() {
   canvas.style.height = `${height}px`;
 
   const pixelRatio = Math.min(devicePixelRatio, renderer.maxSize / Math.max(width, height));
-  renderer.show(renderedDepth, Math.max(1, Math.round(width * pixelRatio)), Math.max(1, Math.round(height * pixelRatio)));
+  renderer.show(rendered.depth, Math.max(1, Math.round(width * pixelRatio)), Math.max(1, Math.round(height * pixelRatio)));
 }
 
 function schedulePaint(regenerate = false) {
@@ -215,7 +230,7 @@ function sameSize(a: SourceMap, b: SourceMap) {
   return a.width === b.width && a.height === b.height;
 }
 
-async function loadMap(kind: keyof typeof revisions, file: File) {
+async function loadMap(kind: keyof typeof revisions, file: File, fromPreview = false) {
   if (!renderer) {
     updateStatus('WebGL2 is unavailable. Reload the page once your GPU is available.', true);
     return;
@@ -223,12 +238,22 @@ async function loadMap(kind: keyof typeof revisions, file: File) {
   const currentRenderer = renderer;
   const revision = ++revisions[kind];
   const label = kind === 'height' ? 'height' : 'roughness';
-  updateStatus(`Reading ${label} PNG…`);
+  updateStatus(fromPreview ? 'Reading PNG…' : `Reading ${label} PNG…`);
 
   try {
-    const map = await readMap(file, currentRenderer.maxSize);
+    const input = fromPreview
+      ? await readDroppedPng(file, currentRenderer.maxSize)
+      : { map: await readMap(file, currentRenderer.maxSize) };
     if (revision !== revisions[kind] || renderer !== currentRenderer) return;
 
+    if ('settings' in input) {
+      restoreSettings(input.settings);
+      schedulePaint(true);
+      updateStatus(heightMap ? 'Normal Map settings restored.' : 'Normal Map settings restored. Choose a height PNG to generate normals.');
+      return;
+    }
+
+    const { map } = input;
     if (kind === 'height') {
       renderer.setHeight(map);
       heightMap = map;
@@ -339,6 +364,7 @@ removeColor.addEventListener('click', () => {
   updateStatus('Color map removed.');
 });
 cutout.addEventListener('change', () => schedulePaint());
+modelDisplay.addEventListener('change', () => schedulePaint());
 
 for (const control of [mode, strength, noise, wrapX, wrapY, depth, normalY]) {
   control.addEventListener('input', () => schedulePaint(true));
@@ -366,15 +392,16 @@ viewport.addEventListener('drop', (event) => {
   const file = event.dataTransfer?.files[0];
   if (!file) return;
   if (mode3d && /\.glb$/i.test(file.name)) void loadModel(file);
-  else void loadMap('height', file);
+  else void loadMap('height', file, true);
 });
 
 exportButton.addEventListener('click', () => {
   if (!renderer || !heightMap) return;
   try {
-    generateNormals(renderer);
-    downloadNormal(heightMap, renderedDepth, renderer.readRgb(renderedDepth));
-    updateStatus(`${renderedDepth}-bit PNG ready.`);
+    const rendered = generateNormals(renderer);
+    if (!rendered) return;
+    downloadNormal(heightMap, rendered, renderer.readRgb(rendered.depth));
+    updateStatus(`${rendered.depth}-bit PNG ready.`);
   } catch (error) {
     reportError(error);
   }

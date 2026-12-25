@@ -24,13 +24,20 @@
         <div id="viewport" class="viewport">
           <div id="empty" class="empty">
             <span class="empty-mark" aria-hidden="true"></span>
-            <p>Drop a height PNG here</p>
+            <p>Drop a height PNG or a saved normal map here</p>
             <button id="browse" class="secondary" type="button">Browse files</button>
           </div>
           <canvas id="preview" aria-label="Generated normal map" hidden></canvas>
         </div>
         <div id="model-tools" class="model-tools" hidden>
           <span id="model-name" class="model-name">Cube</span>
+          <label class="model-view">
+            <span>Display</span>
+            <select id="model-display">
+              <option value="shaded">Shaded</option>
+              <option value="world-normals">World-space normals</option>
+            </select>
+          </label>
           <label class="model-file secondary">
             Load GLB
             <input id="model" type="file" accept=".glb,model/gltf-binary">

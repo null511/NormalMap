@@ -87,6 +87,7 @@ button:disabled { cursor: default; }
   border-bottom: 1px solid var(--border);
 }
 .model-name { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; }
+.model-view { display: flex; align-items: center; gap: 6px; color: #d3d7e2; font-size: 13px; }
 .model-file { position: relative; cursor: pointer; }
 .model-file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .model-file:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -138,7 +139,7 @@ button:disabled { cursor: default; }
   font-size: 13px;
 }
 
-.control input, .control select, .file-picker, .secondary {
+.control input, .control select, .file-picker, .model-view select, .secondary {
   min-width: 0;
   border: 1px solid #3a4150;
   border-radius: 7px;

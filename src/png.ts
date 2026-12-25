@@ -1,6 +1,10 @@
 import { decode, encode, hasPngSignature } from 'fast-png';
+import type { FilterSettings } from './gpu';
 
 export type BitDepth = 8 | 16;
+
+const settingsKeyword = 'NormalMap Settings';
+const settingsVersion = 1;
 
 export interface SourceMap {
   name: string;
@@ -51,7 +55,52 @@ async function readPng(file: File, maxSize: number) {
 }
 
 export async function readMap(file: File, maxSize: number): Promise<SourceMap> {
-  const { width, height, depth, colorType, image } = await readPng(file, maxSize);
+  return toSourceMap(await readPng(file, maxSize), file.name);
+}
+
+export async function readDroppedPng(
+  file: File,
+  maxSize: number,
+): Promise<{ map: SourceMap } | { settings: FilterSettings }> {
+  const png = await readPng(file, maxSize);
+  const metadata = png.image.text[settingsKeyword];
+  return metadata === undefined
+    ? { map: toSourceMap(png, file.name) }
+    : { settings: readSavedSettings(metadata) };
+}
+
+function inRange(value: unknown, max: number): value is number {
+  return typeof value === 'number' && value >= 0 && value <= max;
+}
+
+function readSavedSettings(metadata: string): FilterSettings {
+  let payload: { version?: unknown; settings?: Partial<FilterSettings> } | null;
+  try {
+    payload = JSON.parse(metadata);
+  } catch {
+    throw new Error('This PNG contains invalid Normal Map settings.');
+  }
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('This PNG contains invalid Normal Map settings.');
+  }
+  if (payload.version !== settingsVersion) {
+    throw new Error('This PNG uses an unsupported version of Normal Map settings.');
+  }
+
+  const saved = payload.settings;
+  if (!saved || (saved.mode !== 0 && saved.mode !== 1 && saved.mode !== 2) ||
+      !inRange(saved.strength, 1000) || !inRange(saved.noiseDegrees, 180) ||
+      typeof saved.wrapX !== 'boolean' || typeof saved.wrapY !== 'boolean' ||
+      typeof saved.yDown !== 'boolean' || (saved.depth !== 8 && saved.depth !== 16)) {
+    throw new Error('This PNG contains invalid Normal Map settings.');
+  }
+
+  const { mode, strength, noiseDegrees, wrapX, wrapY, yDown, depth } = saved;
+  return { mode, strength, noiseDegrees, wrapX, wrapY, yDown, depth };
+}
+
+function toSourceMap(png: Awaited<ReturnType<typeof readPng>>, name: string): SourceMap {
+  const { width, height, depth, colorType, image } = png;
   const indexed = colorType === 3;
   const samples = new Uint16Array(width * height);
   const scale = depth === 8 ? 257 : 1;
@@ -62,7 +111,7 @@ export async function readMap(file: File, maxSize: number): Promise<SourceMap> {
     samples[pixel] = value * scale;
   }
 
-  return { name: file.name, width, height, depth, samples };
+  return { name, width, height, depth, samples };
 }
 
 export async function readColorMap(file: File, maxSize: number): Promise<ColorMap> {
@@ -107,11 +156,18 @@ export async function readColorMap(file: File, maxSize: number): Promise<ColorMa
 
 export function downloadNormal(
   source: SourceMap,
-  depth: BitDepth,
+  settings: FilterSettings,
   rgb: Uint8Array | Uint16Array,
 ) {
   const { width, height } = source;
-  const png = encode({ width, height, depth, data: rgb, channels: 3 });
+  const png = encode({
+    width,
+    height,
+    depth: settings.depth,
+    data: rgb,
+    channels: 3,
+    text: { [settingsKeyword]: JSON.stringify({ version: settingsVersion, settings }) },
+  });
   const url = URL.createObjectURL(new Blob([new Uint8Array(png)], { type: 'image/png' }));
   const link = document.createElement('a');
   link.href = url;
